@@ -31,7 +31,7 @@ spec:
             - name: ghcr-pull-secret
           containers:
             - name: dr-downloader
-              image: ghcr.io/frostar/dr-downloader:1.5.2
+              image: ghcr.io/frostar/dr-downloader:1.6.0
               env:
                 - name: HEARTBEAT_URL
                   valueFrom:
@@ -39,6 +39,15 @@ spec:
                       name: kuma-heartbeat
                       key: bluey
                       optional: true
+                # DR only plays episodes to signed-in users (image >= 1.6.0).
+                # The token only starts the session: DR replaces it on every
+                # use, so the current one lives in .dr-downloader/
+                # drtv-session.json on the share, shared by all jobs.
+                - name: DR_REFRESH_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: drtv-login
+                      key: refresh-token
                 - name: DR_SERIES_URL
                   value: "https://www.dr.dk/drtv/serie/bluey_227278"
                 - name: NAS_PATH
