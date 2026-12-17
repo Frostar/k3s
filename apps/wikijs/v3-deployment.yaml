@@ -16,6 +16,8 @@ spec:
         app: wiki-v3
     spec:
       automountServiceAccountToken: false
+      # The wiki Service would inject WIKI_PORT=tcp://... instead of a port number.
+      enableServiceLinks: false
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000
