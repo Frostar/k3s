@@ -1,8 +1,11 @@
+# Retain the PostgreSQL 18 data for rollback. Do not mount it on PostgreSQL 19.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: postgresql-data
   namespace: wikijs
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   accessModes:
     - ReadWriteOnce
@@ -12,74 +15,6 @@ spec:
   storageClassName: longhorn
 
 ---
-apiVersion: apps/v1
-kind: StatefulSet
-metadata:
-  name: postgresql
-  namespace: wikijs
-spec:
-  serviceName: postgresql
-  replicas: 1
-  selector:
-    matchLabels:
-      app: postgresql
-  template:
-    metadata:
-      labels:
-        app: postgresql
-    spec:
-      containers:
-      - name: postgresql
-        image: postgres:18.7-alpine3.24
-        ports:
-        - containerPort: 5432
-          name: postgresql
-        env:
-        - name: PGDATA
-          value: /var/lib/postgresql/data/pgdata
-        - name: POSTGRES_DB
-          value: wiki
-        - name: POSTGRES_USER
-          value: wikijs
-        - name: POSTGRES_PASSWORD
-          valueFrom:
-            secretKeyRef:
-              name: wikijs-secrets
-              key: POSTGRES_PASSWORD
-        volumeMounts:
-        - name: postgresql-data
-          mountPath: /var/lib/postgresql/data
-        resources:
-          requests:
-            memory: "256Mi"
-            cpu: "100m"
-          limits:
-            memory: "1Gi"
-            cpu: "500m"
-      initContainers:
-      - name: fix-permissions
-        image: busybox:1.38.0
-        command:
-        - sh
-        - -c
-        - |
-          chown -R 70:70 /var/lib/postgresql/data || true
-          chmod -R 700 /var/lib/postgresql/data || true
-        securityContext:
-          runAsUser: 0
-        volumeMounts:
-        - name: postgresql-data
-          mountPath: /var/lib/postgresql/data
-      securityContext:
-        fsGroup: 70
-        runAsGroup: 70
-        runAsUser: 70
-      volumes:
-      - name: postgresql-data
-        persistentVolumeClaim:
-          claimName: postgresql-data
-
----
 apiVersion: v1
 kind: Service
 metadata:
@@ -87,7 +22,7 @@ metadata:
   namespace: wikijs
 spec:
   selector:
-    app: postgresql
+    app: postgresql-19
   ports:
   - port: 5432
     targetPort: 5432
