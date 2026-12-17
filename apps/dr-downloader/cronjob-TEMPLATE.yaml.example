@@ -59,8 +59,17 @@ spec:
             - name: ghcr-pull-secret
           containers:
             - name: dr-downloader
-              image: ghcr.io/frostar/dr-downloader:1.5.0
+              image: ghcr.io/frostar/dr-downloader:1.6.0
               env:
+                # DR only plays episodes to signed-in users. Every job shares
+                # the one login in the drtv-login secret; to replace a dead
+                # one, sign in again (`dr_downloader.py login`) and update
+                # the secret.
+                - name: DR_REFRESH_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: drtv-login
+                      key: refresh-token
                 - name: DR_SERIES_URL
                   value: "https://www.dr.dk/drtv/serie/<SHOW-SLUG>"
                 - name: NAS_PATH
