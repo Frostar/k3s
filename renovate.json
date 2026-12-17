@@ -118,5 +118,7 @@
       "labels": ["dependencies", "manual-apply"]
     }
   ],
-  "dependencyDashboard": true
+  "dependencyDashboard": {
+    "enabled": true
+  }
 }
