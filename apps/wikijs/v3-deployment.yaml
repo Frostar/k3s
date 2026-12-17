@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wiki-v3
+  namespace: wikijs
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: wiki-v3
+  template:
+    metadata:
+      labels:
+        app: wiki-v3
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: wiki
+          image: requarks/wiki:3.10.1
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: DB_HOST
+              value: postgresql-v3.wikijs.svc.cluster.local
+            - name: DB_NAME
+              value: wiki3
+            - name: DB_USER
+              value: wikijs
+            - name: DB_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: wiki-v3
+                  key: POSTGRES_PASSWORD
+            - name: DB_SSL
+              value: "false"
+            - name: OFFLINE
+              value: "true"
+            - name: ADMIN_EMAIL
+              value: migration@example.invalid
+            - name: ADMIN_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: wiki-v3
+                  key: ADMIN_PASS
+          startupProbe:
+            httpGet:
+              path: /_live
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /_live
+              port: http
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /_ready
+              port: http
+            timeoutSeconds: 3
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
