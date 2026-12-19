@@ -4,6 +4,8 @@ metadata:
   name: wiki-postgres-backup
   namespace: wikijs
 spec:
+  # Retain the v2 backup target for rollback without overwriting the last dump.
+  suspend: true
   schedule: "30 5 * * *"
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 1
