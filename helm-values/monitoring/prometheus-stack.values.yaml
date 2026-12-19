@@ -1,8 +1,4 @@
-# renovate: datasource=helm depName=kube-prometheus-stack registryUrl=https://prometheus-community.github.io/helm-charts
-# chart-version: 96.5.0
-# No live Helm release — update procedure: helm template with this file at the
-# pinned version above, apply CRDs server-side, kubectl diff, kubectl apply
-# (strip helm.sh/hook test resources), then delete orphaned resources.
+# Argo CD pins and renders the chart in argocd/apps/prometheus-stack.yaml.
 alertmanager:
   # Dead-man's switch: the always-firing Watchdog alert pings an Uptime Kuma
   # push monitor on hoothoot (outside the cluster) every ~1-2 min; Kuma mails
@@ -89,7 +85,9 @@ grafana:
   # OIDC client secret (GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET) — SOPS-encrypted
   # in secrets/monitoring/grafana-oidc.enc.yaml, synced by the
   # secrets-monitoring Argo app.
-  envFromSecret: grafana-oidc
+  envFromSecrets:
+    - name: grafana-oidc
+      optional: false
   grafana.ini:
     server:
       root_url: https://grafana.lunding.xyz
