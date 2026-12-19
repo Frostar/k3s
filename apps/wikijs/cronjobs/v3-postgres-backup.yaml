@@ -4,7 +4,7 @@ metadata:
   name: wiki-v3-postgres-backup
   namespace: wikijs
 spec:
-  schedule: "45 5 * * *"
+  schedule: "30 5 * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 1
@@ -32,6 +32,12 @@ spec:
                 - secretRef:
                     name: postgres-backup-secrets
               env:
+                - name: HEARTBEAT_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: kuma-heartbeat
+                      key: postgres-backup
+                      optional: true
                 - name: PGHOST
                   value: postgresql-v3.wikijs.svc.cluster.local
                 - name: PGUSER
