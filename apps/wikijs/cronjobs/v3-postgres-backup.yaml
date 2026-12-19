@@ -27,7 +27,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: postgres-backup
-              image: ghcr.io/frostar/postgre-backup:2.1.2
+              image: ghcr.io/frostar/postgre-backup:2.1.3
               envFrom:
                 - secretRef:
                     name: postgres-backup-secrets
