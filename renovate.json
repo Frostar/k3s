@@ -111,11 +111,11 @@
       "labels": ["dependencies", "manual-apply"]
     },
     {
-      "description": "kube-prometheus-stack is a directory-source app — merging is not enough, needs manual template+apply",
+      "description": "Review the monitoring chart and its CRDs separately from other Argo CD updates",
       "matchDepNames": ["kube-prometheus-stack"],
       "matchDatasources": ["helm"],
       "groupName": "kube-prometheus-stack",
-      "labels": ["dependencies", "manual-apply"]
+      "groupSlug": "kube-prometheus-stack"
     }
   ],
   "dependencyDashboard": {

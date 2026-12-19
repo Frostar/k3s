@@ -4,6 +4,8 @@ metadata:
   name: wiki-postgres-backup
   namespace: wikijs
 spec:
+  # Retain the v2 backup target for rollback without overwriting the last dump.
+  suspend: true
   schedule: "30 5 * * *"
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 1
@@ -19,7 +21,7 @@ spec:
           restartPolicy: OnFailure
           containers:
           - name: postgres-backup
-            image: ghcr.io/frostar/postgre-backup:2.1.2
+            image: ghcr.io/frostar/postgre-backup:2.1.3
             env:
             - name: HEARTBEAT_URL
               valueFrom:

@@ -25,8 +25,8 @@ spec:
   - host: wiki.j-frost.dk
     http:
       paths:
-      - path: /login
-        pathType: Prefix
+      - path: /_api/auth/d576ce8d-ed7a-493d-877c-b0abc238ef24/callback
+        pathType: Exact
         backend:
           service:
             name: wiki
@@ -35,8 +35,8 @@ spec:
   - host: wiki.lunding.xyz
     http:
       paths:
-      - path: /login
-        pathType: Prefix
+      - path: /_api/auth/d576ce8d-ed7a-493d-877c-b0abc238ef24/callback
+        pathType: Exact
         backend:
           service:
             name: wiki
