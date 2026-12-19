@@ -18,6 +18,11 @@ spec:
       automountServiceAccountToken: false
       # The wiki Service would inject WIKI_PORT=tcp://... instead of a port number.
       enableServiceLinks: false
+      # Keep OIDC discovery and token exchange on the internal Traefik VIP.
+      hostAliases:
+        - ip: "192.168.10.120"
+          hostnames:
+            - auth.j-frost.dk
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000

@@ -1,0 +1,60 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: wiki-v3-postgres-backup
+  namespace: wikijs
+spec:
+  schedule: "45 5 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app: wiki-v3-backup
+            backup-type: single-database
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          securityContext:
+            fsGroup: 65532
+            runAsNonRoot: true
+            runAsUser: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: postgres-backup
+              image: ghcr.io/frostar/postgre-backup:2.1.2
+              envFrom:
+                - secretRef:
+                    name: postgres-backup-secrets
+              env:
+                - name: PGHOST
+                  value: postgresql-v3.wikijs.svc.cluster.local
+                - name: PGUSER
+                  value: wikijs
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: wiki-v3
+                      key: POSTGRES_PASSWORD
+                - name: DB_NAME
+                  value: wiki3
+                - name: BACKUP_NO_SSL
+                  value: "true"
+                - name: TZ
+                  value: Europe/Copenhagen
+              resources:
+                requests:
+                  memory: 128Mi
+                  cpu: 100m
+                limits:
+                  memory: 512Mi
+                  cpu: 500m
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
