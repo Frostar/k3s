@@ -7,79 +7,103 @@ metadata:
     app.kubernetes.io/instance: wiki
     app.kubernetes.io/name: wiki
 spec:
-  replicas: 0
-  revisionHistoryLimit: 10
+  replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/instance: wiki
       app.kubernetes.io/name: wiki
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxSurge: 25%
-      maxUnavailable: 25%
   template:
     metadata:
       labels:
         app.kubernetes.io/instance: wiki
         app.kubernetes.io/name: wiki
+        app: wiki-v3
     spec:
       serviceAccountName: wiki
-      # Wiki.js git storage sync leaks zombie git/ssh processes when node runs
-      # as PID 1 (orphans are never reaped, eventually exhausting the pod's PID
-      # cgroup limit -> "spawn git EAGAIN"). Sharing the process namespace makes
-      # the pause container PID 1, which reaps zombies.
-      shareProcessNamespace: true
+      automountServiceAccountToken: false
+      # The wiki Service would inject WIKI_PORT=tcp://... instead of a port number.
+      enableServiceLinks: false
+      # Keep OIDC discovery and token exchange on the internal Traefik VIP.
+      hostAliases:
+        - ip: "192.168.10.120"
+          hostnames:
+            - auth.j-frost.dk
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      # Never let a missing database trigger Wiki.js first-boot defaults.
+      initContainers:
+        - name: check-migrated-database
+          image: postgres:19.0-alpine3.24
+          command: ["sh", "-ec"]
+          args:
+            - |
+              test "$(psql -XqAt -v ON_ERROR_STOP=1 -h postgresql-v3 -U wikijs -d wiki3 \
+                -c "SELECT count(*) FROM wiki.settings WHERE key='auth' AND value->>'rootAdminUserId' IS NOT NULL")" = 1
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wiki-v3
+                  key: POSTGRES_PASSWORD
+          securityContext:
+            runAsUser: 70
+            runAsGroup: 70
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
       containers:
         - name: wiki
-          image: requarks/wiki:2.5.317
-          imagePullPolicy: IfNotPresent
+          image: requarks/wiki:3.10.1
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
           ports:
             - name: http
               containerPort: 3000
-              protocol: TCP
           env:
-            - name: DB_TYPE
-              value: postgres
             - name: DB_HOST
-              value: postgresql.wikijs.svc.cluster.local
-            - name: DB_PORT
-              value: "5432"
+              value: postgresql-v3.wikijs.svc.cluster.local
             - name: DB_NAME
-              value: wiki
+              value: wiki3
             - name: DB_USER
               value: wikijs
-            - name: DB_SSL
-              value: "false"
-            - name: DB_SSL_CA
-              value: ""
             - name: DB_PASS
               valueFrom:
                 secretKeyRef:
-                  name: wikijs-secrets
+                  name: wiki-v3
                   key: POSTGRES_PASSWORD
-            - name: HA_ACTIVE
+            - name: DB_SSL
               value: "false"
-          livenessProbe:
-            httpGet:
-              path: /healthz
-              port: http
-          readinessProbe:
-            httpGet:
-              path: /healthz
-              port: http
+            - name: OFFLINE
+              value: "true"
           startupProbe:
             httpGet:
-              path: /healthz
+              path: /_live
               port: http
-            initialDelaySeconds: 15
             periodSeconds: 5
-            timeoutSeconds: 5
+            timeoutSeconds: 3
             failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /_live
+              port: http
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /_ready
+              port: http
+            timeoutSeconds: 3
           resources:
             requests:
               cpu: 500m
-              memory: 512Mi
-            limits:
-              cpu: 1000m
               memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
