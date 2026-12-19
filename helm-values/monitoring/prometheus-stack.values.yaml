@@ -85,7 +85,9 @@ grafana:
   # OIDC client secret (GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET) — SOPS-encrypted
   # in secrets/monitoring/grafana-oidc.enc.yaml, synced by the
   # secrets-monitoring Argo app.
-  envFromSecret: grafana-oidc
+  envFromSecrets:
+    - name: grafana-oidc
+      optional: false
   grafana.ini:
     server:
       root_url: https://grafana.lunding.xyz
