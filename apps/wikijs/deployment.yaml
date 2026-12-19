@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/instance: wiki
     app.kubernetes.io/name: wiki
 spec:
-  replicas: 1
+  replicas: 0
   revisionHistoryLimit: 10
   selector:
     matchLabels:
