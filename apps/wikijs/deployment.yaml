@@ -32,7 +32,7 @@ spec:
       shareProcessNamespace: true
       containers:
         - name: wiki
-          image: requarks/wiki:2.5.317
+          image: requarks/wiki:3.10.2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
