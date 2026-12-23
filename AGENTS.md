@@ -172,6 +172,25 @@ for node in kube02 kube03 kube04; do
 done
 ```
 
+**Image garbage collection (all nodes)**
+
+Install the host drop-in after k3s creates `00-k3s-defaults.conf`; Argo CD does not manage these files. Kubelet starts reclaiming unused images at 75% disk usage and targets 65%. It also expires images unused for seven days even below the threshold. Restarting kubelet resets its age tracking.
+
+Run from the repo root for one node at a time (workers first, kube01 last). Wait for a Ready node and confirm `75`, `65`, `168h0m0s` before continuing:
+
+```bash
+node=kube04
+service=k3s-agent
+if [ "$node" = kube01 ]; then service=k3s; fi
+ssh "$node" 'sudo install -m 0600 /dev/stdin /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-image-gc.conf' < nodes/kubelet.conf.d/10-image-gc.conf &&
+  ssh "$node" sudo systemctl restart "$service"
+kubectl --context k3s-context wait --for=condition=Ready "node/$node" --timeout=120s
+kubectl --context k3s-context get --raw "/api/v1/nodes/$node/proxy/configz" |
+  python3 -c 'import json,sys; c=json.load(sys.stdin)["kubeletconfig"]; print(c["imageGCHighThresholdPercent"], c["imageGCLowThresholdPercent"], c["imageMaximumGCAge"])'
+```
+
+To roll back, remove only `10-image-gc.conf` and restart the same service.
+
 **Apply node labels**
 
 Longhorn uses a label to decide which nodes get a default disk. kube01–03 each have an SSD at `/storage1`; kube04 does not and must not host replicas:
