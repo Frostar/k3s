@@ -13,19 +13,3 @@ spec:
     requests:
       storage: 10Gi
   storageClassName: longhorn
-
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: postgresql
-  namespace: wikijs
-spec:
-  selector:
-    app: postgresql-19
-  ports:
-  - port: 5432
-    targetPort: 5432
-    name: postgresql
-  clusterIP: None
-
