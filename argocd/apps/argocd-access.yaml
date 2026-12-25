@@ -10,11 +10,11 @@ spec:
     targetRevision: HEAD
     path: core/argocd
     directory:
-      include: '{certificate.yaml,ingress.yaml}'
+      include: '{argocd-cm.yaml,argocd-cmd-params-cm.yaml,certificate.yaml,service.yaml}'
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
   syncPolicy:
     automated:
-      prune: false
+      prune: true
       selfHeal: true

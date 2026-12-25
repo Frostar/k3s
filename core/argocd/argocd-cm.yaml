@@ -8,7 +8,7 @@ metadata:
     app.kubernetes.io/name: argocd-cm
     app.kubernetes.io/part-of: argocd
 data:
-  url: https://argocd.j-frost.dk
+  url: https://argocd.lunding.xyz
   oidc.config: |
     name: Authentik
     issuer: https://auth.j-frost.dk/application/o/argocd/
