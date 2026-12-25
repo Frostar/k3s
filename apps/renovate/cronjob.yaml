@@ -16,7 +16,7 @@ spec:
           restartPolicy: Never
           containers:
             - name: renovate
-              image: docker.io/renovate/renovate:45.44.5
+              image: docker.io/renovate/renovate:45.47.6
               args:
                 - bash
                 - -c
