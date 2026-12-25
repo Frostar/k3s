@@ -1,0 +1,37 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: wiki-mcp-private
+  namespace: wikijs
+spec:
+  ipAllowList:
+    # Client LAN and WireGuard only; never trust the Kubernetes node subnet.
+    sourceRange:
+      - 192.168.20.0/24
+      - 192.168.5.0/24
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: wiki-mcp
+  namespace: wikijs
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    # Traefik's default rule-length ordering favors PathPrefix(`/`) over Path(`/_mcp`).
+    traefik.ingress.kubernetes.io/router.priority: "100"
+    # Wiki.js authenticates the bearer token; the UI keeps Authentik ForwardAuth.
+    traefik.ingress.kubernetes.io/router.middlewares: wikijs-wiki-mcp-private@kubernetescrd,default-security-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: wiki.lunding.xyz
+      http:
+        paths:
+          - path: /_mcp
+            pathType: Exact
+            backend:
+              service:
+                name: wiki
+                port:
+                  number: 80

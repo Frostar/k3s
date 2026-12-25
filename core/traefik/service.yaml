@@ -10,6 +10,8 @@ metadata:
     app.kubernetes.io/name: traefik
 spec:
   type: LoadBalancer
+  # Keep the client address for Traefik IP allowlists.
+  externalTrafficPolicy: Local
   ipFamilyPolicy: PreferDualStack
   selector:
     app.kubernetes.io/instance: traefik-kube-system
