@@ -11,6 +11,29 @@ data:
     context:
       embedded: !FindObject [authentik_outposts.outpost, [managed, goauthentik.io/outposts/embedded]]
     entries:
+      # Discovery can run before the bundled blueprints have finished. Only
+      # initialize missing prerequisites; leave existing groups and flows alone.
+      - model: authentik_blueprints.metaapplyblueprint
+        conditions:
+          - !Condition [NOR, !Find [authentik_core.group, [name, authentik Admins]]]
+        attrs:
+          identifiers:
+            path: system/bootstrap.yaml
+
+      - model: authentik_blueprints.metaapplyblueprint
+        conditions:
+          - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]]
+        attrs:
+          identifiers:
+            path: default/flow-default-provider-authorization-implicit-consent.yaml
+
+      - model: authentik_blueprints.metaapplyblueprint
+        conditions:
+          - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]]
+        attrs:
+          identifiers:
+            path: default/flow-default-provider-invalidation.yaml
+
       - model: authentik_providers_proxy.proxyprovider
         id: dashboard-provider
         identifiers:
