@@ -8,6 +8,10 @@ metadata:
     app.kubernetes.io/instance: traefik-kube-system
 spec:
   replicas: 2
+  strategy:
+    rollingUpdate:
+      # Hard anti-affinity can leave no third node for a surge pod.
+      maxUnavailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: traefik
