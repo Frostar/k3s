@@ -46,6 +46,8 @@ Recommended tools to add for stronger scanning (not yet installed):
 ## Commit & Pull Request Guidelines
 - Commits: present tense, scoped prefixes (e.g., `core/cert-manager: add cluster-issuer`).
 - PRs: include purpose, affected namespaces/apps, and commands used to validate (template/dry-run). Link related issues if any.
+- GitHub automatically assigns Copilot to PRs in this repository. **Wait for Copilot review on the current head commit before merging**; do not assign or request it manually. A clean merge status, passing CI, or an empty reviewer list is not a completed review.
+- Address every Copilot finding: fix and validate it, or reply in the PR explaining why no change is needed. Resolve threads only after addressing them. After pushing changes, wait for review of the new head. If review is unavailable or pending, leave the PR open. See the [PR review agent](.github/agents/pr-review-gate.agent.md).
 
 ## Manifest Style — Raw YAML Over Helm
 
