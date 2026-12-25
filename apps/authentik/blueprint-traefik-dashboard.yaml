@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authentik-blueprint-traefik-dashboard
+  namespace: authentik
+data:
+  traefik-dashboard.yaml: |
+    version: 1
+    metadata:
+      name: Homelab - Traefik Dashboard
+    context:
+      embedded: !FindObject [authentik_outposts.outpost, [managed, goauthentik.io/outposts/embedded]]
+    entries:
+      # Discovery can run before the bundled blueprints have finished. Only
+      # initialize missing prerequisites; leave existing groups and flows alone.
+      - model: authentik_blueprints.metaapplyblueprint
+        conditions:
+          - !Condition [NOR, !Find [authentik_core.group, [name, authentik Admins]]]
+        attrs:
+          identifiers:
+            path: system/bootstrap.yaml
+
+      - model: authentik_blueprints.metaapplyblueprint
+        conditions:
+          - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]]
+        attrs:
+          identifiers:
+            path: default/flow-default-provider-authorization-implicit-consent.yaml
+
+      - model: authentik_blueprints.metaapplyblueprint
+        conditions:
+          - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]]
+        attrs:
+          identifiers:
+            path: default/flow-default-provider-invalidation.yaml
+
+      - model: authentik_providers_proxy.proxyprovider
+        id: dashboard-provider
+        identifiers:
+          name: Traefik Dashboard
+        attrs:
+          mode: forward_single
+          external_host: https://traefik.lunding.xyz
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          cookie_domain: ""
+          skip_path_regex: ""
+          intercept_header_auth: false
+          access_token_validity: hours=1
+          refresh_token_validity: days=30
+
+      - model: authentik_core.application
+        id: dashboard-app
+        identifiers:
+          slug: traefik-dashboard
+        attrs:
+          name: Traefik Dashboard
+          provider: !KeyOf dashboard-provider
+          policy_engine_mode: all
+          meta_launch_url: https://traefik.lunding.xyz/dashboard/
+          meta_hide: true
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf dashboard-app
+          group: !Find [authentik_core.group, [name, authentik Admins], [is_superuser, true]]
+          order: 0
+        attrs:
+          enabled: true
+          negate: false
+          dry_run: false
+          failure_result: false
+
+      # Outpost updates replace the provider list. Merge the existing IDs with
+      # the dashboard ID only when missing, including on a new, empty outpost.
+      - model: authentik_outposts.outpost
+        identifiers:
+          managed: goauthentik.io/outposts/embedded
+        conditions:
+          - !Condition [NOR, !Find [authentik_outposts.outpost, [managed, goauthentik.io/outposts/embedded], [providers, !KeyOf dashboard-provider]]]
+        attrs:
+          providers: !AtIndex
+            - !If
+              - !Context embedded.providers
+              - !Enumerate
+                - [false, true]
+                - MAP
+                - ids: !If [!Value 0, [!KeyOf dashboard-provider], !Context embedded.providers]
+              - ids: [!KeyOf dashboard-provider]
+            - ids
