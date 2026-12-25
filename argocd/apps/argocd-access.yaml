@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd-access
+  namespace: argocd
+spec:
+  project: homelab
+  source:
+    repoURL: https://github.com/Frostar/k3s
+    targetRevision: HEAD
+    path: core/argocd
+    directory:
+      include: '{certificate.yaml,ingress.yaml}'
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
