@@ -41,6 +41,13 @@ spec:
             cidr: 192.168.10.246/32
       ports:
         - port: 9000
+    # Wiki.js Git sync: regional github.com SSH range (api.github.com/meta, git).
+    - to:
+        - ipBlock:
+            cidr: 140.82.112.0/20
+      ports:
+        - port: 22
+          protocol: TCP
     - to:
         - namespaceSelector:
             matchLabels:
