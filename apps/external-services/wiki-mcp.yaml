@@ -35,3 +35,28 @@ spec:
                 name: wiki
                 port:
                   number: 80
+---
+# Wiki.js also accepts the trailing slash. Keep ForwardAuth on this spelling.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: wiki-mcp-slash
+  namespace: wikijs
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.priority: "100"
+    traefik.ingress.kubernetes.io/router.middlewares: wikijs-wiki-mcp-private@kubernetescrd,default-security-headers@kubernetescrd,authentik-authentik@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: wiki.lunding.xyz
+      http:
+        paths:
+          - path: /_mcp/
+            pathType: Exact
+            backend:
+              service:
+                name: wiki
+                port:
+                  number: 80

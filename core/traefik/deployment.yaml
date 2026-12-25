@@ -7,7 +7,7 @@ metadata:
     app.kubernetes.io/name: traefik
     app.kubernetes.io/instance: traefik-kube-system
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: traefik
@@ -26,6 +26,15 @@ spec:
       automountServiceAccountToken: true
       terminationGracePeriodSeconds: 60
       priorityClassName: system-cluster-critical
+      # MetalLB can only announce the Local service from nodes with a ready endpoint.
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: traefik
+                  app.kubernetes.io/instance: traefik-kube-system
       securityContext:
         runAsUser: 65532
         runAsGroup: 65532
