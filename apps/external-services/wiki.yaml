@@ -16,22 +16,9 @@ spec:
   ingressClassName: traefik
   tls:
   - hosts:
-    - wiki.j-frost.dk
-    secretName: wiki-tls
-  - hosts:
     - wiki.lunding.xyz
     secretName: wiki-lunding-tls
   rules:
-  - host: wiki.j-frost.dk
-    http:
-      paths:
-      - path: /_api/auth/d576ce8d-ed7a-493d-877c-b0abc238ef24/callback
-        pathType: Exact
-        backend:
-          service:
-            name: wiki
-            port:
-              number: 80
   - host: wiki.lunding.xyz
     http:
       paths:
@@ -58,22 +45,9 @@ spec:
   ingressClassName: traefik
   tls:
   - hosts:
-    - wiki.j-frost.dk
-    secretName: wiki-tls
-  - hosts:
     - wiki.lunding.xyz
     secretName: wiki-lunding-tls
   rules:
-  - host: wiki.j-frost.dk
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: wiki
-            port:
-              number: 80
   - host: wiki.lunding.xyz
     http:
       paths:
