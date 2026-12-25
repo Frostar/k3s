@@ -9,6 +9,7 @@ metadata:
     app.kubernetes.io/part-of: argocd
 spec:
   type: LoadBalancer
+  allocateLoadBalancerNodePorts: false
   loadBalancerIP: 192.168.10.130
   loadBalancerSourceRanges:
     - 192.168.10.0/24
@@ -17,9 +18,12 @@ spec:
   selector:
     app.kubernetes.io/name: argocd-server
   ports:
+    # Explicit nulls release the existing allocations on an in-place apply.
     - name: http
       port: 80
       targetPort: 8080
+      nodePort: null
     - name: https
       port: 443
       targetPort: 8080
+      nodePort: null
