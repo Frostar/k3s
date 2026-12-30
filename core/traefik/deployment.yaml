@@ -51,7 +51,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: traefik
-          image: rancher/mirrored-library-traefik:3.8.1
+          image: rancher/mirrored-library-traefik:3.8.3
           args:
             - --entryPoints.metrics.address=:9100/tcp
             - --entryPoints.traefik.address=:8080/tcp
