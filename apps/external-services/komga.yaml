@@ -32,6 +32,23 @@ spec:
     protocol: TCP
     name: http
 ---
+# Komga has no public DNS, but Traefik also serves public sites on the same
+# port-forward, so only client LAN and VPN sources may reach it.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: komga-lan-only
+  namespace: default
+spec:
+  ipAllowList:
+    # Client LAN and VPN only; never trust the Kubernetes node subnet.
+    sourceRange:
+      - 192.168.20.0/24
+      # WireGuard
+      - 192.168.5.0/24
+      # UniFi Teleport (WiFiman) VPN clients
+      - 192.168.2.0/24
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -39,7 +56,7 @@ metadata:
   namespace: default
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.middlewares: default-security-headers@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: default-komga-lan-only@kubernetescrd,default-security-headers@kubernetescrd
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
 spec:
   ingressClassName: traefik

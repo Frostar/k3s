@@ -165,6 +165,24 @@ spec:
     protocol: TCP
     name: http
 ---
+# Internal DNS sends adguard.lunding.xyz straight to the MetalLB IP above; this
+# Traefik route has no public DNS but shares the public port-forward, so only
+# client LAN and VPN sources may reach it.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: adguard-lan-only
+  namespace: adguard
+spec:
+  ipAllowList:
+    # Client LAN and VPN only; never trust the Kubernetes node subnet.
+    sourceRange:
+      - 192.168.20.0/24
+      # WireGuard
+      - 192.168.5.0/24
+      # UniFi Teleport (WiFiman) VPN clients
+      - 192.168.2.0/24
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -173,7 +191,7 @@ metadata:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.middlewares: default-security-headers@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: adguard-adguard-lan-only@kubernetescrd,default-security-headers@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:
