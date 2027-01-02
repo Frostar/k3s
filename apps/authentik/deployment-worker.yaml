@@ -117,6 +117,9 @@ spec:
         - name: traefik-dashboard-blueprint
           mountPath: /blueprints/homelab
           readOnly: true
+        - name: access-blueprints
+          mountPath: /blueprints/homelab-access
+          readOnly: true
         ports:
         - containerPort: 9000
           name: http
@@ -152,3 +155,6 @@ spec:
       - name: traefik-dashboard-blueprint
         configMap:
           name: authentik-blueprint-traefik-dashboard
+      - name: access-blueprints
+        configMap:
+          name: authentik-blueprints-access

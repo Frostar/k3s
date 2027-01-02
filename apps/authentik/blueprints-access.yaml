@@ -1,0 +1,391 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authentik-blueprints-access
+  namespace: authentik
+data:
+  # Authentik is the gate for every public service, so administrator accounts
+  # must not be able to sign in (or recover a password) with a password alone.
+  admin-mfa.yaml: |
+    version: 1
+    metadata:
+      name: Homelab - Admin MFA
+    entries:
+      - model: authentik_blueprints.metaapplyblueprint
+        conditions:
+          - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-authentication-flow]]]
+        attrs:
+          identifiers:
+            path: default/flow-default-authentication-flow.yaml
+
+      # Unused bootstrap superuser without MFA. The bootstrap blueprint only
+      # creates it (state: created), so it never re-enables the account. Only
+      # disable it once another active administrator has TOTP or WebAuthn, so
+      # a fresh install keeps a usable administrator. Administrators are
+      # members of a superuser group directly or through a parent group
+      # (user__groups__ancestor_nodes__ancestor), as in User.is_superuser.
+      - model: authentik_core.user
+        conditions:
+          - !Find [authentik_core.user, [username, akadmin]]
+          - !Condition
+            - OR
+            - !Find [authentik_stages_authenticator_totp.totpdevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
+            - !Find [authentik_stages_authenticator_totp.totpdevice, [confirmed, true], [user__is_active, true], [user__groups__ancestor_nodes__ancestor__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
+            - !Find [authentik_stages_authenticator_webauthn.webauthndevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
+            - !Find [authentik_stages_authenticator_webauthn.webauthndevice, [confirmed, true], [user__is_active, true], [user__groups__ancestor_nodes__ancestor__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
+        identifiers:
+          username: akadmin
+        attrs:
+          is_active: false
+
+      # Enforcement latch (see the policies below). Created on import when an
+      # active administrator already has TOTP or WebAuthn; the policies create
+      # it too once they see any administrator with MFA. Never removed here.
+      - model: authentik_core.group
+        conditions:
+          - !Condition
+            - OR
+            - !Find [authentik_stages_authenticator_totp.totpdevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true]]
+            - !Find [authentik_stages_authenticator_totp.totpdevice, [confirmed, true], [user__is_active, true], [user__groups__ancestor_nodes__ancestor__is_superuser, true]]
+            - !Find [authentik_stages_authenticator_webauthn.webauthndevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true]]
+            - !Find [authentik_stages_authenticator_webauthn.webauthndevice, [confirmed, true], [user__is_active, true], [user__groups__ancestor_nodes__ancestor__is_superuser, true]]
+        identifiers:
+          name: homelab-admin-mfa-enforced
+        attrs:
+          is_superuser: false
+          attributes:
+            notes: >-
+              Marker from blueprint homelab-access/admin-mfa.yaml. While this
+              group exists, administrators must use MFA. Keep it empty.
+
+      # Verifying a recovery link must not re-activate a disabled account
+      # (the denial later in the flow would not undo that write).
+      # default-recovery-email is the stage name in Authentik's example flow.
+      - model: authentik_stages_email.emailstage
+        conditions:
+          - !Find [authentik_stages_email.emailstage, [name, recovery-email]]
+        identifiers:
+          name: recovery-email
+        attrs:
+          activate_user_on_success: false
+
+      - model: authentik_stages_email.emailstage
+        conditions:
+          - !Find [authentik_stages_email.emailstage, [name, default-recovery-email]]
+        identifiers:
+          name: default-recovery-email
+        attrs:
+          activate_user_on_success: false
+
+      - model: authentik_stages_deny.denystage
+        id: admin-mfa-deny
+        identifiers:
+          name: homelab-admin-mfa-required
+        attrs:
+          deny_message: Administrator accounts must have an MFA authenticator.
+
+      - model: authentik_stages_deny.denystage
+        id: recovery-admin-mfa-deny
+        identifiers:
+          name: homelab-recovery-admin-mfa-required
+        attrs:
+          deny_message: >-
+            Administrator password recovery requires a TOTP, WebAuthn, Duo, SMS or
+            static recovery code authenticator. An email authenticator is not
+            enough, because the recovery link is also sent by email.
+
+      # Runs after MFA validation, which skips users without a device.
+      # Enforcement starts once an active administrator has MFA (so a fresh
+      # install's akadmin can sign in and enroll) and then stays on through the
+      # homelab-admin-mfa-enforced marker group. An admin who loses every
+      # device needs the break-glass recovery key:
+      #   ak create_recovery_key 1 <username>
+      - model: authentik_policies_expression.expressionpolicy
+        id: admin-without-mfa
+        identifiers:
+          name: homelab-admin-without-mfa
+        attrs:
+          expression: |
+            from authentik.core.models import Group, User
+
+            flow_plan = request.context.get("flow_plan")
+            if not flow_plan:
+                return False
+            user = flow_plan.context.get("pending_user")
+            if not user or not user.is_superuser:
+                return False
+
+            # Devices the validate stage accepts; it skips hashed
+            # (verification-only) SMS numbers, so they do not count.
+            def has_mfa(u):
+                if any(ak_user_has_authenticator(u, c) for c in ("static", "totp", "webauthn", "duo", "email")):
+                    return True
+                return any(not d.is_hashed for d in u.smsdevice_set.filter(confirmed=True))
+
+            marker = "homelab-admin-mfa-enforced"
+            if not Group.objects.filter(name=marker).exists():
+                if not any(has_mfa(a) for a in User.objects.filter(is_active=True) if a.is_superuser):
+                    return False
+                Group.objects.get_or_create(name=marker)
+            return not has_mfa(user)
+
+      # Recovery starts from the mailbox, so an email authenticator is not an
+      # independent second factor there. Same enforcement marker.
+      - model: authentik_policies_expression.expressionpolicy
+        id: admin-without-independent-mfa
+        identifiers:
+          name: homelab-admin-without-independent-mfa
+        attrs:
+          expression: |
+            from authentik.core.models import Group, User
+
+            flow_plan = request.context.get("flow_plan")
+            if not flow_plan:
+                return False
+            user = flow_plan.context.get("pending_user")
+            if not user or not user.is_superuser:
+                return False
+
+            def has_mfa(u, classes):
+                if any(ak_user_has_authenticator(u, c) for c in classes):
+                    return True
+                return any(not d.is_hashed for d in u.smsdevice_set.filter(confirmed=True))
+
+            marker = "homelab-admin-mfa-enforced"
+            if not Group.objects.filter(name=marker).exists():
+                if not any(
+                    has_mfa(a, ("static", "totp", "webauthn", "duo", "email"))
+                    for a in User.objects.filter(is_active=True)
+                    if a.is_superuser
+                ):
+                    return False
+                Group.objects.get_or_create(name=marker)
+            return not has_mfa(user, ("static", "totp", "webauthn", "duo"))
+
+      - model: authentik_flows.flowstagebinding
+        id: login-admin-mfa-binding
+        identifiers:
+          target: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+          stage: !KeyOf admin-mfa-deny
+          order: 35
+        attrs:
+          evaluate_on_plan: false
+          re_evaluate_policies: true
+          invalid_response_action: retry
+          policy_engine_mode: any
+
+      # failure_result: true makes a policy error deny instead of skipping.
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf login-admin-mfa-binding
+          policy: !KeyOf admin-without-mfa
+          order: 0
+        attrs:
+          enabled: true
+          negate: false
+          timeout: 30
+          failure_result: true
+
+      # Password recovery must not bypass MFA: users with a non-email device
+      # validate it after the email link; administrators without one are denied.
+      # Authentik re-applies this file only when it changes: after creating or
+      # replacing default-recovery-flow, run
+      #   ak apply_blueprint homelab-access/admin-mfa.yaml
+      - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+        id: recovery-mfa-validation
+        identifiers:
+          name: homelab-recovery-mfa-validation
+        attrs:
+          device_classes: [static, totp, webauthn, duo, sms]
+          not_configured_action: skip
+          last_auth_threshold: seconds=0
+
+      - model: authentik_flows.flowstagebinding
+        id: recovery-mfa-binding
+        conditions:
+          - !Find [authentik_flows.flow, [slug, default-recovery-flow]]
+        identifiers:
+          target: !Find [authentik_flows.flow, [slug, default-recovery-flow]]
+          stage: !KeyOf recovery-mfa-validation
+          order: 25
+        attrs:
+          evaluate_on_plan: false
+          re_evaluate_policies: true
+          invalid_response_action: retry
+          policy_engine_mode: any
+
+      - model: authentik_flows.flowstagebinding
+        id: recovery-admin-mfa-binding
+        conditions:
+          - !Find [authentik_flows.flow, [slug, default-recovery-flow]]
+        identifiers:
+          target: !Find [authentik_flows.flow, [slug, default-recovery-flow]]
+          stage: !KeyOf recovery-admin-mfa-deny
+          order: 26
+        attrs:
+          evaluate_on_plan: false
+          re_evaluate_policies: true
+          invalid_response_action: retry
+          policy_engine_mode: any
+
+      - model: authentik_policies.policybinding
+        conditions:
+          - !Find [authentik_flows.flow, [slug, default-recovery-flow]]
+        identifiers:
+          target: !KeyOf recovery-admin-mfa-binding
+          policy: !KeyOf admin-without-independent-mfa
+          order: 0
+        attrs:
+          enabled: true
+          negate: false
+          timeout: 30
+          failure_result: true
+
+  # Gramps keeps its native Authentik OIDC login; this adds an Authentik gate
+  # in front of the whole app (UI and API), like wiki.lunding.xyz.
+  gramps-forwardauth.yaml: |
+    version: 1
+    metadata:
+      name: Homelab - Gramps ForwardAuth
+    context:
+      embedded: !FindObject [authentik_outposts.outpost, [managed, goauthentik.io/outposts/embedded]]
+    entries:
+      # Both blueprint-traefik-dashboard.yaml and blueprints-access.yaml
+      # (gramps-forwardauth.yaml) merge into the embedded outpost's provider
+      # list. This no-op update locks the outpost row until the import commits,
+      # so a concurrent import waits and then merges from the committed list
+      # instead of dropping the other's provider. Keep it the first entry.
+      - model: authentik_outposts.outpost
+        conditions:
+          - !Find [authentik_outposts.outpost, [managed, goauthentik.io/outposts/embedded]]
+        identifiers:
+          managed: goauthentik.io/outposts/embedded
+        attrs: {}
+
+      - model: authentik_blueprints.metaapplyblueprint
+        conditions:
+          - !Condition [NOR, !Find [authentik_core.group, [name, authentik Admins]]]
+        attrs:
+          identifiers:
+            path: system/bootstrap.yaml
+
+      - model: authentik_blueprints.metaapplyblueprint
+        conditions:
+          - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]]
+        attrs:
+          identifiers:
+            path: default/flow-default-provider-authorization-implicit-consent.yaml
+
+      - model: authentik_blueprints.metaapplyblueprint
+        conditions:
+          - !Condition [NOR, !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]]
+        attrs:
+          identifiers:
+            path: default/flow-default-provider-invalidation.yaml
+
+      - model: authentik_providers_proxy.proxyprovider
+        id: gramps-provider
+        identifiers:
+          name: Gramps ForwardAuth
+        attrs:
+          mode: forward_single
+          external_host: https://gramps.j-frost.dk
+          authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+          invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+          cookie_domain: ""
+          skip_path_regex: ""
+          intercept_header_auth: false
+          access_token_validity: hours=1
+          refresh_token_validity: days=30
+
+      - model: authentik_core.application
+        id: gramps-app
+        identifiers:
+          slug: gramps-forwardauth
+        attrs:
+          name: Gramps ForwardAuth
+          provider: !KeyOf gramps-provider
+          policy_engine_mode: any
+          meta_launch_url: https://gramps.j-frost.dk
+          meta_hide: true
+
+      # Same groups as the Gramps OIDC application. Created here when missing so
+      # the bindings never depend on groups made later in the UI.
+      - model: authentik_core.group
+        id: gramps-owners
+        identifiers:
+          name: gramps-owners
+        attrs:
+          is_superuser: false
+
+      - model: authentik_core.group
+        id: gramps-editors
+        identifiers:
+          name: gramps-editors
+        attrs:
+          is_superuser: false
+
+      - model: authentik_core.group
+        id: gramps-members
+        identifiers:
+          name: gramps-members
+        attrs:
+          is_superuser: false
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf gramps-app
+          group: !Find [authentik_core.group, [name, authentik Admins], [is_superuser, true]]
+          order: 0
+        attrs:
+          enabled: true
+          negate: false
+          failure_result: false
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf gramps-app
+          group: !KeyOf gramps-owners
+          order: 1
+        attrs:
+          enabled: true
+          negate: false
+          failure_result: false
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf gramps-app
+          group: !KeyOf gramps-editors
+          order: 2
+        attrs:
+          enabled: true
+          negate: false
+          failure_result: false
+
+      - model: authentik_policies.policybinding
+        identifiers:
+          target: !KeyOf gramps-app
+          group: !KeyOf gramps-members
+          order: 3
+        attrs:
+          enabled: true
+          negate: false
+          failure_result: false
+
+      # Outpost updates replace the provider list. Merge the existing IDs with
+      # the Gramps ID only when missing, including on a new, empty outpost.
+      - model: authentik_outposts.outpost
+        identifiers:
+          managed: goauthentik.io/outposts/embedded
+        conditions:
+          - !Condition [NOR, !Find [authentik_outposts.outpost, [managed, goauthentik.io/outposts/embedded], [providers, !KeyOf gramps-provider]]]
+        attrs:
+          providers: !AtIndex
+            - !If
+              - !Context embedded.providers
+              - !Enumerate
+                - [false, true]
+                - MAP
+                - ids: !If [!Value 0, [!KeyOf gramps-provider], !Context embedded.providers]
+              - ids: [!KeyOf gramps-provider]
+            - ids

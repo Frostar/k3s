@@ -11,6 +11,18 @@ data:
     context:
       embedded: !FindObject [authentik_outposts.outpost, [managed, goauthentik.io/outposts/embedded]]
     entries:
+      # Both blueprint-traefik-dashboard.yaml and blueprints-access.yaml
+      # (gramps-forwardauth.yaml) merge into the embedded outpost's provider
+      # list. This no-op update locks the outpost row until the import commits,
+      # so a concurrent import waits and then merges from the committed list
+      # instead of dropping the other's provider. Keep it the first entry.
+      - model: authentik_outposts.outpost
+        conditions:
+          - !Find [authentik_outposts.outpost, [managed, goauthentik.io/outposts/embedded]]
+        identifiers:
+          managed: goauthentik.io/outposts/embedded
+        attrs: {}
+
       # Discovery can run before the bundled blueprints have finished. Only
       # initialize missing prerequisites; leave existing groups and flows alone.
       - model: authentik_blueprints.metaapplyblueprint
