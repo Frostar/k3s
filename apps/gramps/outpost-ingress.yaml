@@ -1,5 +1,7 @@
 # ForwardAuth callback for gramps.j-frost.dk. It must reach the embedded
 # outpost in the authentik namespace without a second ForwardAuth check.
+# Deployed before the authentik-authentik middleware is added to the gramps
+# ingress, so the outpost already serves the provider when the gate turns on.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

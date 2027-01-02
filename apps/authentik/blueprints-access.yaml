@@ -19,14 +19,30 @@ data:
             path: default/flow-default-authentication-flow.yaml
 
       # Unused bootstrap superuser without MFA. The bootstrap blueprint only
-      # creates it (state: created), so it never re-enables the account.
+      # creates it (state: created), so it never re-enables the account. Only
+      # disable it once another active administrator has TOTP or WebAuthn, so
+      # a fresh install keeps a usable administrator.
       - model: authentik_core.user
         conditions:
           - !Find [authentik_core.user, [username, akadmin]]
+          - !Condition
+            - OR
+            - !Find [authentik_stages_authenticator_totp.totpdevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
+            - !Find [authentik_stages_authenticator_webauthn.webauthndevice, [user__is_active, true], [user__groups__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
         identifiers:
           username: akadmin
         attrs:
           is_active: false
+
+      # Verifying a recovery link must not re-activate a disabled account
+      # (the denial later in the flow would not undo that write).
+      - model: authentik_stages_email.emailstage
+        conditions:
+          - !Find [authentik_stages_email.emailstage, [name, recovery-email]]
+        identifiers:
+          name: recovery-email
+        attrs:
+          activate_user_on_success: false
 
       - model: authentik_stages_deny.denystage
         id: admin-mfa-deny
@@ -50,6 +66,25 @@ data:
                 return False
             return not ak_user_has_authenticator(user)
 
+      # Recovery starts from the mailbox, so an email authenticator is not an
+      # independent second factor there.
+      - model: authentik_policies_expression.expressionpolicy
+        id: admin-without-independent-mfa
+        identifiers:
+          name: homelab-admin-without-independent-mfa
+        attrs:
+          expression: |
+            flow_plan = request.context.get("flow_plan")
+            if not flow_plan:
+                return False
+            user = flow_plan.context.get("pending_user")
+            if not user or not user.is_superuser:
+                return False
+            return not any(
+                ak_user_has_authenticator(user, device_type)
+                for device_type in ("totp", "webauthn", "static", "duo", "sms")
+            )
+
       - model: authentik_flows.flowstagebinding
         id: login-admin-mfa-binding
         identifiers:
@@ -62,6 +97,7 @@ data:
           invalid_response_action: retry
           policy_engine_mode: any
 
+      # failure_result: true makes a policy error deny instead of skipping.
       - model: authentik_policies.policybinding
         identifiers:
           target: !KeyOf login-admin-mfa-binding
@@ -71,18 +107,26 @@ data:
           enabled: true
           negate: false
           timeout: 30
-          failure_result: false
+          failure_result: true
 
-      # Password recovery must not bypass MFA: users with a device validate it
-      # after the email link; administrators without one are denied.
+      # Password recovery must not bypass MFA: users with a non-email device
+      # validate it after the email link; administrators without one are denied.
+      - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+        id: recovery-mfa-validation
+        identifiers:
+          name: homelab-recovery-mfa-validation
+        attrs:
+          device_classes: [static, totp, webauthn, duo, sms]
+          not_configured_action: skip
+          last_auth_threshold: seconds=0
+
       - model: authentik_flows.flowstagebinding
         id: recovery-mfa-binding
         conditions:
           - !Find [authentik_flows.flow, [slug, default-recovery-flow]]
-          - !Find [authentik_stages_authenticator_validate.authenticatorvalidatestage, [name, default-authentication-mfa-validation]]
         identifiers:
           target: !Find [authentik_flows.flow, [slug, default-recovery-flow]]
-          stage: !Find [authentik_stages_authenticator_validate.authenticatorvalidatestage, [name, default-authentication-mfa-validation]]
+          stage: !KeyOf recovery-mfa-validation
           order: 25
         attrs:
           evaluate_on_plan: false
@@ -109,13 +153,13 @@ data:
           - !Find [authentik_flows.flow, [slug, default-recovery-flow]]
         identifiers:
           target: !KeyOf recovery-admin-mfa-binding
-          policy: !KeyOf admin-without-mfa
+          policy: !KeyOf admin-without-independent-mfa
           order: 0
         attrs:
           enabled: true
           negate: false
           timeout: 30
-          failure_result: false
+          failure_result: true
 
   # Gramps keeps its native Authentik OIDC login; this adds an Authentik gate
   # in front of the whole app (UI and API), like wiki.lunding.xyz.
