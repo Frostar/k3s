@@ -295,7 +295,12 @@ data:
           cookie_domain: ""
           skip_path_regex: ""
           intercept_header_auth: false
-          access_token_validity: hours=1
+          # The outpost session lasts this long and activity does not extend it.
+          # Gramps is a single-page app: after expiry its /api/ fetches get a
+          # cross-origin login redirect until the page is reloaded (the reload
+          # signs in again silently while the Authentik session lasts). 12 hours
+          # covers a day of editing and bounds access after group removal.
+          access_token_validity: hours=12
           refresh_token_validity: days=30
 
       - model: authentik_core.application
@@ -389,3 +394,80 @@ data:
                 - ids: !If [!Value 0, [!KeyOf gramps-provider], !Context embedded.providers]
               - ids: [!KeyOf gramps-provider]
             - ids
+
+  # Nextcloud signs in through Authentik OIDC (user_oidc provider "Authentik").
+  # Only administrators and nextcloud-users may authorize it, so other Authentik
+  # users (e.g. Gramps-only family) cannot log in or get auto-provisioned.
+  # This blueprint owns the application so it is always created together with
+  # its bindings; an application without bindings admits every user. Do not
+  # recreate it in the UI. The provider stays UI-managed (its client secret is
+  # configured in Nextcloud). Authentik re-applies this file only when it
+  # changes, so after deleting or recreating either object run
+  #   ak apply_blueprint homelab-access/nextcloud-access.yaml
+  nextcloud-access.yaml: |
+    version: 1
+    metadata:
+      name: Homelab - Nextcloud access
+    entries:
+      - model: authentik_core.group
+        id: nextcloud-users
+        identifiers:
+          name: nextcloud-users
+        attrs:
+          is_superuser: false
+
+      # Without the provider the application could not sign anyone in, so it
+      # is only managed (and created) while the provider exists.
+      - model: authentik_core.application
+        id: nextcloud-app
+        conditions:
+          - !Find [authentik_providers_oauth2.oauth2provider, [name, Nextcloud OAuth]]
+        identifiers:
+          slug: nextcloud
+        attrs:
+          name: Nextcloud
+          provider: !Find [authentik_providers_oauth2.oauth2provider, [name, Nextcloud OAuth]]
+          policy_engine_mode: any
+          meta_launch_url: https://nextcloud.j-frost.dk
+
+      - model: authentik_policies.policybinding
+        conditions:
+          - !Find [authentik_providers_oauth2.oauth2provider, [name, Nextcloud OAuth]]
+          - !Find [authentik_core.group, [name, authentik Admins], [is_superuser, true]]
+        identifiers:
+          target: !KeyOf nextcloud-app
+          group: !Find [authentik_core.group, [name, authentik Admins], [is_superuser, true]]
+          order: 0
+        attrs:
+          enabled: true
+          negate: false
+          failure_result: false
+
+      - model: authentik_policies.policybinding
+        conditions:
+          - !Find [authentik_providers_oauth2.oauth2provider, [name, Nextcloud OAuth]]
+        identifiers:
+          target: !KeyOf nextcloud-app
+          group: !KeyOf nextcloud-users
+          order: 1
+        attrs:
+          enabled: true
+          negate: false
+          failure_result: false
+
+      # Exact callbacks of the user_oidc app instead of a host-wide regex.
+      # Nextcloud emits the /index.php/ form when pretty URLs are off; both
+      # appear in Authentik's authorize_application events.
+      - model: authentik_providers_oauth2.oauth2provider
+        conditions:
+          - !Find [authentik_providers_oauth2.oauth2provider, [name, Nextcloud OAuth]]
+        identifiers:
+          name: Nextcloud OAuth
+        attrs:
+          redirect_uris:
+            - matching_mode: strict
+              url: https://nextcloud.j-frost.dk/apps/user_oidc/code
+              redirect_uri_type: authorization
+            - matching_mode: strict
+              url: https://nextcloud.j-frost.dk/index.php/apps/user_oidc/code
+              redirect_uri_type: authorization
