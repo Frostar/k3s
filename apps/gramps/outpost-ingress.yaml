@@ -1,0 +1,24 @@
+# ForwardAuth callback for gramps.j-frost.dk. It must reach the embedded
+# outpost in the authentik namespace without a second ForwardAuth check.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gramps-outpost
+  namespace: authentik
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    # Traefik already serves the gramps-tls certificate for this host.
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: gramps.j-frost.dk
+      http:
+        paths:
+          - path: /outpost.goauthentik.io
+            pathType: Prefix
+            backend:
+              service:
+                name: ak-outpost-authentik-embedded-outpost
+                port:
+                  name: http
