@@ -28,11 +28,29 @@ data:
           - !Condition
             - OR
             - !Find [authentik_stages_authenticator_totp.totpdevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
-            - !Find [authentik_stages_authenticator_webauthn.webauthndevice, [user__is_active, true], [user__groups__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
+            - !Find [authentik_stages_authenticator_webauthn.webauthndevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
         identifiers:
           username: akadmin
         attrs:
           is_active: false
+
+      # Enforcement latch (see the policies below). Created on import when an
+      # active administrator already has TOTP or WebAuthn; the policies create
+      # it too once they see any administrator with MFA. Never removed here.
+      - model: authentik_core.group
+        conditions:
+          - !Condition
+            - OR
+            - !Find [authentik_stages_authenticator_totp.totpdevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true]]
+            - !Find [authentik_stages_authenticator_webauthn.webauthndevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true]]
+        identifiers:
+          name: homelab-admin-mfa-enforced
+        attrs:
+          is_superuser: false
+          attributes:
+            notes: >-
+              Marker from blueprint homelab-access/admin-mfa.yaml. While this
+              group exists, administrators must use MFA. Keep it empty.
 
       # Verifying a recovery link must not re-activate a disabled account
       # (the denial later in the flow would not undo that write).
@@ -63,8 +81,8 @@ data:
       # Runs after MFA validation, which skips users without a device.
       # Enforcement starts once an active administrator has MFA (so a fresh
       # install's akadmin can sign in and enroll) and then stays on through the
-      # homelab_admin_mfa_enforced flag on the authentik Admins group. An admin
-      # who loses every device needs the break-glass recovery key:
+      # homelab-admin-mfa-enforced marker group. An admin who loses every
+      # device needs the break-glass recovery key:
       #   ak create_recovery_key 1 <username>
       - model: authentik_policies_expression.expressionpolicy
         id: admin-without-mfa
@@ -88,19 +106,15 @@ data:
                     return True
                 return any(not d.is_hashed for d in u.smsdevice_set.filter(confirmed=True))
 
-            flag = "homelab_admin_mfa_enforced"
-            admins = Group.objects.filter(name="authentik Admins").first()
-            enforced = bool(admins and admins.attributes.get(flag))
-            if not enforced and any(has_mfa(a) for a in User.objects.filter(is_active=True) if a.is_superuser):
-                enforced = True
-                if admins:
-                    Group.objects.filter(pk=admins.pk).update(attributes={**admins.attributes, flag: True})
-            if not enforced:
-                return False
+            marker = "homelab-admin-mfa-enforced"
+            if not Group.objects.filter(name=marker).exists():
+                if not any(has_mfa(a) for a in User.objects.filter(is_active=True) if a.is_superuser):
+                    return False
+                Group.objects.get_or_create(name=marker)
             return not has_mfa(user)
 
       # Recovery starts from the mailbox, so an email authenticator is not an
-      # independent second factor there. Same persistent enforcement flag.
+      # independent second factor there. Same enforcement marker.
       - model: authentik_policies_expression.expressionpolicy
         id: admin-without-independent-mfa
         identifiers:
@@ -121,19 +135,15 @@ data:
                     return True
                 return any(not d.is_hashed for d in u.smsdevice_set.filter(confirmed=True))
 
-            flag = "homelab_admin_mfa_enforced"
-            admins = Group.objects.filter(name="authentik Admins").first()
-            enforced = bool(admins and admins.attributes.get(flag))
-            if not enforced and any(
-                has_mfa(a, ("static", "totp", "webauthn", "duo", "email"))
-                for a in User.objects.filter(is_active=True)
-                if a.is_superuser
-            ):
-                enforced = True
-                if admins:
-                    Group.objects.filter(pk=admins.pk).update(attributes={**admins.attributes, flag: True})
-            if not enforced:
-                return False
+            marker = "homelab-admin-mfa-enforced"
+            if not Group.objects.filter(name=marker).exists():
+                if not any(
+                    has_mfa(a, ("static", "totp", "webauthn", "duo", "email"))
+                    for a in User.objects.filter(is_active=True)
+                    if a.is_superuser
+                ):
+                    return False
+                Group.objects.get_or_create(name=marker)
             return not has_mfa(user, ("static", "totp", "webauthn", "duo"))
 
       - model: authentik_flows.flowstagebinding
