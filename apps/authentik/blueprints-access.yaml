@@ -58,13 +58,27 @@ data:
           name: homelab-admin-without-mfa
         attrs:
           expression: |
+            from authentik.core.models import User
+
             flow_plan = request.context.get("flow_plan")
             if not flow_plan:
                 return False
             user = flow_plan.context.get("pending_user")
             if not user or not user.is_superuser:
                 return False
-            return not ak_user_has_authenticator(user)
+
+            # Devices the validate stage accepts; it skips hashed
+            # (verification-only) SMS numbers, so they do not count.
+            def has_mfa(u):
+                if any(ak_user_has_authenticator(u, c) for c in ("static", "totp", "webauthn", "duo", "email")):
+                    return True
+                return any(not d.is_hashed for d in u.smsdevice_set.filter(confirmed=True))
+
+            # Enforce only once an active administrator has MFA, so the
+            # akadmin of a fresh install can still sign in and enroll.
+            if not any(has_mfa(a) for a in User.objects.filter(is_active=True) if a.is_superuser):
+                return False
+            return not has_mfa(user)
 
       # Recovery starts from the mailbox, so an email authenticator is not an
       # independent second factor there.
@@ -74,16 +88,27 @@ data:
           name: homelab-admin-without-independent-mfa
         attrs:
           expression: |
+            from authentik.core.models import User
+
             flow_plan = request.context.get("flow_plan")
             if not flow_plan:
                 return False
             user = flow_plan.context.get("pending_user")
             if not user or not user.is_superuser:
                 return False
-            return not any(
-                ak_user_has_authenticator(user, device_type)
-                for device_type in ("totp", "webauthn", "static", "duo", "sms")
-            )
+
+            def has_mfa(u, classes):
+                if any(ak_user_has_authenticator(u, c) for c in classes):
+                    return True
+                return any(not d.is_hashed for d in u.smsdevice_set.filter(confirmed=True))
+
+            if not any(
+                has_mfa(a, ("static", "totp", "webauthn", "duo", "email"))
+                for a in User.objects.filter(is_active=True)
+                if a.is_superuser
+            ):
+                return False
+            return not has_mfa(user, ("static", "totp", "webauthn", "duo"))
 
       - model: authentik_flows.flowstagebinding
         id: login-admin-mfa-binding
