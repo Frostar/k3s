@@ -393,8 +393,11 @@ data:
   # Nextcloud signs in through Authentik OIDC (user_oidc provider "Authentik").
   # Only administrators and nextcloud-users may authorize it, so other Authentik
   # users (e.g. Gramps-only family) cannot log in or get auto-provisioned.
-  # The application and provider were created in the UI; Authentik re-applies
-  # this file only when it changes, so after recreating either run
+  # This blueprint owns the application so it is always created together with
+  # its bindings; an application without bindings admits every user. Do not
+  # recreate it in the UI. The provider stays UI-managed (its client secret is
+  # configured in Nextcloud). Authentik re-applies this file only when it
+  # changes, so after deleting or recreating either object run
   #   ak apply_blueprint homelab-access/nextcloud-access.yaml
   nextcloud-access.yaml: |
     version: 1
@@ -408,12 +411,26 @@ data:
         attrs:
           is_superuser: false
 
+      # Without the provider the application could not sign anyone in, so it
+      # is only managed (and created) while the provider exists.
+      - model: authentik_core.application
+        id: nextcloud-app
+        conditions:
+          - !Find [authentik_providers_oauth2.oauth2provider, [name, Nextcloud OAuth]]
+        identifiers:
+          slug: nextcloud
+        attrs:
+          name: Nextcloud
+          provider: !Find [authentik_providers_oauth2.oauth2provider, [name, Nextcloud OAuth]]
+          policy_engine_mode: any
+          meta_launch_url: https://nextcloud.j-frost.dk
+
       - model: authentik_policies.policybinding
         conditions:
-          - !Find [authentik_core.application, [slug, nextcloud]]
+          - !Find [authentik_providers_oauth2.oauth2provider, [name, Nextcloud OAuth]]
           - !Find [authentik_core.group, [name, authentik Admins], [is_superuser, true]]
         identifiers:
-          target: !Find [authentik_core.application, [slug, nextcloud]]
+          target: !KeyOf nextcloud-app
           group: !Find [authentik_core.group, [name, authentik Admins], [is_superuser, true]]
           order: 0
         attrs:
@@ -423,9 +440,9 @@ data:
 
       - model: authentik_policies.policybinding
         conditions:
-          - !Find [authentik_core.application, [slug, nextcloud]]
+          - !Find [authentik_providers_oauth2.oauth2provider, [name, Nextcloud OAuth]]
         identifiers:
-          target: !Find [authentik_core.application, [slug, nextcloud]]
+          target: !KeyOf nextcloud-app
           group: !KeyOf nextcloud-users
           order: 1
         attrs:
