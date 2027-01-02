@@ -295,7 +295,12 @@ data:
           cookie_domain: ""
           skip_path_regex: ""
           intercept_header_auth: false
-          access_token_validity: hours=1
+          # The outpost session lasts this long and activity does not extend it.
+          # Gramps is a single-page app: after expiry its /api/ fetches get a
+          # cross-origin login redirect until the page is reloaded (the reload
+          # signs in again silently while the Authentik session lasts). 12 hours
+          # covers a day of editing and bounds access after group removal.
+          access_token_validity: hours=12
           refresh_token_validity: days=30
 
       - model: authentik_core.application
