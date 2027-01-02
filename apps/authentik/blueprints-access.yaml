@@ -36,11 +36,20 @@ data:
 
       # Verifying a recovery link must not re-activate a disabled account
       # (the denial later in the flow would not undo that write).
+      # default-recovery-email is the stage name in Authentik's example flow.
       - model: authentik_stages_email.emailstage
         conditions:
           - !Find [authentik_stages_email.emailstage, [name, recovery-email]]
         identifiers:
           name: recovery-email
+        attrs:
+          activate_user_on_success: false
+
+      - model: authentik_stages_email.emailstage
+        conditions:
+          - !Find [authentik_stages_email.emailstage, [name, default-recovery-email]]
+        identifiers:
+          name: default-recovery-email
         attrs:
           activate_user_on_success: false
 
@@ -52,13 +61,18 @@ data:
           deny_message: Administrator accounts must have an MFA authenticator.
 
       # Runs after MFA validation, which skips users without a device.
+      # Enforcement starts once an active administrator has MFA (so a fresh
+      # install's akadmin can sign in and enroll) and then stays on through the
+      # homelab_admin_mfa_enforced flag on the authentik Admins group. An admin
+      # who loses every device needs the break-glass recovery key:
+      #   ak create_recovery_key 1 <username>
       - model: authentik_policies_expression.expressionpolicy
         id: admin-without-mfa
         identifiers:
           name: homelab-admin-without-mfa
         attrs:
           expression: |
-            from authentik.core.models import User
+            from authentik.core.models import Group, User
 
             flow_plan = request.context.get("flow_plan")
             if not flow_plan:
@@ -74,21 +88,26 @@ data:
                     return True
                 return any(not d.is_hashed for d in u.smsdevice_set.filter(confirmed=True))
 
-            # Enforce only once an active administrator has MFA, so the
-            # akadmin of a fresh install can still sign in and enroll.
-            if not any(has_mfa(a) for a in User.objects.filter(is_active=True) if a.is_superuser):
+            flag = "homelab_admin_mfa_enforced"
+            admins = Group.objects.filter(name="authentik Admins").first()
+            enforced = bool(admins and admins.attributes.get(flag))
+            if not enforced and any(has_mfa(a) for a in User.objects.filter(is_active=True) if a.is_superuser):
+                enforced = True
+                if admins:
+                    Group.objects.filter(pk=admins.pk).update(attributes={**admins.attributes, flag: True})
+            if not enforced:
                 return False
             return not has_mfa(user)
 
       # Recovery starts from the mailbox, so an email authenticator is not an
-      # independent second factor there.
+      # independent second factor there. Same persistent enforcement flag.
       - model: authentik_policies_expression.expressionpolicy
         id: admin-without-independent-mfa
         identifiers:
           name: homelab-admin-without-independent-mfa
         attrs:
           expression: |
-            from authentik.core.models import User
+            from authentik.core.models import Group, User
 
             flow_plan = request.context.get("flow_plan")
             if not flow_plan:
@@ -102,11 +121,18 @@ data:
                     return True
                 return any(not d.is_hashed for d in u.smsdevice_set.filter(confirmed=True))
 
-            if not any(
+            flag = "homelab_admin_mfa_enforced"
+            admins = Group.objects.filter(name="authentik Admins").first()
+            enforced = bool(admins and admins.attributes.get(flag))
+            if not enforced and any(
                 has_mfa(a, ("static", "totp", "webauthn", "duo", "email"))
                 for a in User.objects.filter(is_active=True)
                 if a.is_superuser
             ):
+                enforced = True
+                if admins:
+                    Group.objects.filter(pk=admins.pk).update(attributes={**admins.attributes, flag: True})
+            if not enforced:
                 return False
             return not has_mfa(user, ("static", "totp", "webauthn", "duo"))
 
@@ -136,6 +162,9 @@ data:
 
       # Password recovery must not bypass MFA: users with a non-email device
       # validate it after the email link; administrators without one are denied.
+      # Authentik re-applies this file only when it changes: after creating or
+      # replacing default-recovery-flow, run
+      #   ak apply_blueprint homelab-access/admin-mfa.yaml
       - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
         id: recovery-mfa-validation
         identifiers:
@@ -242,7 +271,29 @@ data:
           meta_launch_url: https://gramps.j-frost.dk
           meta_hide: true
 
-      # Same groups as the Gramps OIDC application.
+      # Same groups as the Gramps OIDC application. Created here when missing so
+      # the bindings never depend on groups made later in the UI.
+      - model: authentik_core.group
+        id: gramps-owners
+        identifiers:
+          name: gramps-owners
+        attrs:
+          is_superuser: false
+
+      - model: authentik_core.group
+        id: gramps-editors
+        identifiers:
+          name: gramps-editors
+        attrs:
+          is_superuser: false
+
+      - model: authentik_core.group
+        id: gramps-members
+        identifiers:
+          name: gramps-members
+        attrs:
+          is_superuser: false
+
       - model: authentik_policies.policybinding
         identifiers:
           target: !KeyOf gramps-app
@@ -254,11 +305,9 @@ data:
           failure_result: false
 
       - model: authentik_policies.policybinding
-        conditions:
-          - !Find [authentik_core.group, [name, gramps-owners]]
         identifiers:
           target: !KeyOf gramps-app
-          group: !Find [authentik_core.group, [name, gramps-owners]]
+          group: !KeyOf gramps-owners
           order: 1
         attrs:
           enabled: true
@@ -266,11 +315,9 @@ data:
           failure_result: false
 
       - model: authentik_policies.policybinding
-        conditions:
-          - !Find [authentik_core.group, [name, gramps-editors]]
         identifiers:
           target: !KeyOf gramps-app
-          group: !Find [authentik_core.group, [name, gramps-editors]]
+          group: !KeyOf gramps-editors
           order: 2
         attrs:
           enabled: true
@@ -278,11 +325,9 @@ data:
           failure_result: false
 
       - model: authentik_policies.policybinding
-        conditions:
-          - !Find [authentik_core.group, [name, gramps-members]]
         identifiers:
           target: !KeyOf gramps-app
-          group: !Find [authentik_core.group, [name, gramps-members]]
+          group: !KeyOf gramps-members
           order: 3
         attrs:
           enabled: true
