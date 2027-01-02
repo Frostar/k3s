@@ -21,14 +21,18 @@ data:
       # Unused bootstrap superuser without MFA. The bootstrap blueprint only
       # creates it (state: created), so it never re-enables the account. Only
       # disable it once another active administrator has TOTP or WebAuthn, so
-      # a fresh install keeps a usable administrator.
+      # a fresh install keeps a usable administrator. Administrators are
+      # members of a superuser group directly or through a parent group
+      # (user__groups__ancestor_nodes__ancestor), as in User.is_superuser.
       - model: authentik_core.user
         conditions:
           - !Find [authentik_core.user, [username, akadmin]]
           - !Condition
             - OR
             - !Find [authentik_stages_authenticator_totp.totpdevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
+            - !Find [authentik_stages_authenticator_totp.totpdevice, [confirmed, true], [user__is_active, true], [user__groups__ancestor_nodes__ancestor__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
             - !Find [authentik_stages_authenticator_webauthn.webauthndevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
+            - !Find [authentik_stages_authenticator_webauthn.webauthndevice, [confirmed, true], [user__is_active, true], [user__groups__ancestor_nodes__ancestor__is_superuser, true], [user__username__regex, "^(?!akadmin$)"]]
         identifiers:
           username: akadmin
         attrs:
@@ -42,7 +46,9 @@ data:
           - !Condition
             - OR
             - !Find [authentik_stages_authenticator_totp.totpdevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true]]
+            - !Find [authentik_stages_authenticator_totp.totpdevice, [confirmed, true], [user__is_active, true], [user__groups__ancestor_nodes__ancestor__is_superuser, true]]
             - !Find [authentik_stages_authenticator_webauthn.webauthndevice, [confirmed, true], [user__is_active, true], [user__groups__is_superuser, true]]
+            - !Find [authentik_stages_authenticator_webauthn.webauthndevice, [confirmed, true], [user__is_active, true], [user__groups__ancestor_nodes__ancestor__is_superuser, true]]
         identifiers:
           name: homelab-admin-mfa-enforced
         attrs:
