@@ -78,6 +78,16 @@ data:
         attrs:
           deny_message: Administrator accounts must have an MFA authenticator.
 
+      - model: authentik_stages_deny.denystage
+        id: recovery-admin-mfa-deny
+        identifiers:
+          name: homelab-recovery-admin-mfa-required
+        attrs:
+          deny_message: >-
+            Administrator password recovery requires a TOTP, WebAuthn, Duo, SMS or
+            static recovery code authenticator. An email authenticator is not
+            enough, because the recovery link is also sent by email.
+
       # Runs after MFA validation, which skips users without a device.
       # Enforcement starts once an active administrator has MFA (so a fresh
       # install's akadmin can sign in and enroll) and then stays on through the
@@ -204,7 +214,7 @@ data:
           - !Find [authentik_flows.flow, [slug, default-recovery-flow]]
         identifiers:
           target: !Find [authentik_flows.flow, [slug, default-recovery-flow]]
-          stage: !KeyOf admin-mfa-deny
+          stage: !KeyOf recovery-admin-mfa-deny
           order: 26
         attrs:
           evaluate_on_plan: false
