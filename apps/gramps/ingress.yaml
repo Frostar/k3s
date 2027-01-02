@@ -1,5 +1,7 @@
-# No Authentik forward-auth: Gramps Web does native OIDC against Authentik
-# (app slug "gramps"), with local login disabled.
+# Authentik ForwardAuth gates the whole app (provider "Gramps ForwardAuth",
+# apps/authentik/blueprints-access.yaml; callback route in outpost-ingress.yaml).
+# Gramps then signs users in with its native Authentik OIDC (app slug
+# "gramps"), with local login disabled.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -8,7 +10,7 @@ metadata:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-cloudflare
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.middlewares: default-security-headers@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: default-security-headers@kubernetescrd,authentik-authentik@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:
